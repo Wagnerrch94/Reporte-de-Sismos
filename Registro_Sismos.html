@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Registro de sismos</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef1f4;--panel:#fff;--ink:#14202b;--muted:#5d6b78;--line:#d5dce3;
+--verde:#1a9a3c;--amarillo:#e3b100;--rojo:#d3202a}
+@media (prefers-color-scheme:dark){:root{--bg:#12181e;--panel:#1b242c;--ink:#e8edf1;--muted:#97a5b2;--line:#2e3b46}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:'Public Sans',system-ui,sans-serif;line-height:1.45}
+main{max-width:1100px;margin:0 auto;padding:20px 16px 48px}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+h1{font-size:1.4rem;margin:0;font-weight:800}
+#estado{color:var(--muted);font-size:.85rem}
+.ultimo{display:flex;align-items:center;gap:20px;background:var(--panel);border:1px solid var(--line);border-left:10px solid var(--verde);border-radius:6px;padding:18px 20px;margin:18px 0}
+.ultimo .mag{font-size:3rem;font-weight:800;line-height:1}
+.ultimo .ref{font-size:1.15rem;font-weight:600}
+.ultimo .det{color:var(--muted);font-size:.9rem}
+.ultimo a{margin-left:auto;font-weight:600;color:inherit;font-size:.9rem}
+.conteo{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.conteo div{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px 14px;font-size:.9rem}
+.conteo b{font-size:1.2rem;margin-right:4px}
+.filtros{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.filtros input,.filtros select{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
+.filtros input{flex:1;min-width:200px}
+.tabla{background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:.92rem}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+td.ref{white-space:normal;min-width:220px}
+th{font-weight:600;color:var(--muted);font-size:.82rem}
+tr:last-child td{border-bottom:0}
+.dot{display:inline-block;width:.8em;height:.8em;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.verde{background:var(--verde)}.amarillo{background:var(--amarillo)}.rojo{background:var(--rojo)}
+td.m{font-weight:800}
+.vacio{padding:28px 16px;text-align:center;color:var(--muted)}
+a{color:inherit}
+:focus-visible{outline:3px solid #2f6fdd;outline-offset:2px}
+@media (max-width:560px){.ultimo{flex-wrap:wrap}.ultimo a{margin-left:0}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Registro de sismos</h1>
+  <span id="estado">Cargando…</span>
+</header>
+
+<section id="ultimo" class="ultimo" hidden></section>
+<section id="conteo" class="conteo"></section>
+
+<div class="filtros">
+  <input id="buscar" type="search" placeholder="Buscar por lugar, departamento o reporte" aria-label="Buscar">
+  <select id="nivel" aria-label="Nivel">
+    <option value="">Todos los niveles</option>
+    <option value="verde">Verde (menor a 4.5)</option>
+    <option value="amarillo">Amarillo (4.5 a 5.9)</option>
+    <option value="rojo">Rojo (mayor a 5.9)</option>
+  </select>
+  <select id="magmin" aria-label="Magnitud mínima">
+    <option value="0">Cualquier magnitud</option>
+    <option value="3">M 3.0 o más</option>
+    <option value="4">M 4.0 o más</option>
+    <option value="5">M 5.0 o más</option>
+  </select>
+</div>
+
+<div class="tabla">
+  <table>
+    <thead><tr><th>Reporte</th><th>Fecha y hora local</th><th>Magnitud</th><th>Referencia</th><th>Prof.</th><th>Mapa</th></tr></thead>
+    <tbody id="filas"></tbody>
+  </table>
+  <div id="vacio" class="vacio" hidden></div>
+</div>
+</main>
+
+<script>
+// Pega aquí la URL del web app de Apps Script (termina en /exec)
+const API_URL = 'https://script.google.com/macros/s/AKfycbwPTH_DD_5Z-nuS3AjnIK4durj4hBAqkenrV5bIL5RQ4IWaB0XZY4eagAIQy4sH3_QB/exec';
+
+let datos = [];
+const $ = id => document.getElementById(id);
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nivel = m => m > 5.9 ? 'rojo' : m >= 4.5 ? 'amarillo' : 'verde';
+const fmtFecha = f => {
+  const s = String(f).replace('T', ' ').replace('Z', '').slice(0, 19);
+  return s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) + ' ' + s.slice(11);
+};
+const reporte = d => 'IGP/CENSIS/RS ' + String(d.fecha_hora).slice(0, 4) + '-' + ('0000' + d.numero).slice(-4);
+const urlMapa = u => /^https:\/\/www\.igp\.gob\.pe\//.test(u) ? u : '';
+
+async function cargar() {
+  if (API_URL.startsWith('PEGA_')) {
+    $('estado').textContent = 'Falta configurar la URL del web app';
+    $('vacio').hidden = false;
+    $('vacio').textContent = 'Pega la URL del web app de Apps Script en la constante API_URL de este archivo.';
+    return;
+  }
+  try {
+    const r = await fetch(API_URL, { cache: 'no-store' });
+    datos = await r.json();
+    if (!Array.isArray(datos)) throw new Error(datos.error || 'Respuesta inesperada');
+    datos.sort((a, b) => String(b.fecha_hora).localeCompare(String(a.fecha_hora)));
+    $('estado').textContent = 'Actualizado ' + new Date().toLocaleTimeString('es-PE');
+    pintar();
+  } catch (e) {
+    $('estado').textContent = 'No se pudo cargar los datos';
+    $('vacio').hidden = false;
+    $('vacio').textContent = 'Revisa que el web app esté implementado con acceso para "Cualquier persona". Detalle: ' + e.message;
+  }
+}
+
+function pintar() {
+  // último sismo
+  const u = datos[0];
+  if (u) {
+    const n = nivel(parseFloat(u.magnitud));
+    const box = $('ultimo');
+    box.hidden = false;
+    box.style.borderLeftColor = 'var(--' + n + ')';
+    const mapa = urlMapa(u.mapa_url);
+    box.innerHTML = '<div class="mag">M ' + parseFloat(u.magnitud).toFixed(1) + '</div>' +
+      '<div><div class="ref">' + esc(u.referencia) + '</div>' +
+      '<div class="det">' + fmtFecha(u.fecha_hora) + ' hrs · ' + esc(u.profundidad) + ' km de profundidad</div></div>' +
+      (mapa ? '<a href="' + mapa + '" target="_blank" rel="noopener">Ver mapa del IGP</a>' : '');
+  }
+  // conteo
+  const c = { verde: 0, amarillo: 0, rojo: 0 };
+  datos.forEach(d => c[nivel(parseFloat(d.magnitud))]++);
+  $('conteo').innerHTML =
+    '<div><b>' + datos.length + '</b>registrados</div>' +
+    '<div><span class="dot verde"></span><b>' + c.verde + '</b>verdes</div>' +
+    '<div><span class="dot amarillo"></span><b>' + c.amarillo + '</b>amarillos</div>' +
+    '<div><span class="dot rojo"></span><b>' + c.rojo + '</b>rojos</div>';
+  // tabla filtrada
+  const q = $('buscar').value.trim().toLowerCase();
+  const nv = $('nivel').value;
+  const mm = parseFloat($('magmin').value);
+  const lista = datos.filter(d => {
+    const m = parseFloat(d.magnitud);
+    if (m < mm) return false;
+    if (nv && nivel(m) !== nv) return false;
+    return !q || (String(d.referencia) + ' ' + reporte(d)).toLowerCase().includes(q);
+  });
+  $('filas').innerHTML = lista.map(d => {
+    const m = parseFloat(d.magnitud), mapa = urlMapa(d.mapa_url);
+    return '<tr><td>' + esc(reporte(d)) + '</td><td>' + fmtFecha(d.fecha_hora) + '</td>' +
+      '<td class="m"><span class="dot ' + nivel(m) + '"></span>M ' + m.toFixed(1) + '</td>' +
+      '<td class="ref">' + esc(d.referencia) + '</td><td>' + esc(d.profundidad) + ' km</td>' +
+      '<td>' + (mapa ? '<a href="' + mapa + '" target="_blank" rel="noopener">Abrir</a>' : '') + '</td></tr>';
+  }).join('');
+  $('vacio').hidden = lista.length > 0;
+  if (!lista.length) $('vacio').textContent = datos.length ? 'Ningún sismo coincide con los filtros.' : 'Todavía no hay sismos registrados.';
+}
+
+['buscar', 'nivel', 'magmin'].forEach(id => $(id).addEventListener('input', pintar));
+cargar();
+setInterval(cargar, 60000);
+</script>
+</body>
+</html>
