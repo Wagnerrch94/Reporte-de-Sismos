@@ -73,7 +73,15 @@ h2{font-size:1.05rem;margin:22px 0 10px}
 #mapa{height:540px;border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:0}
 .nota{color:var(--muted);font-size:.8rem;margin:8px 0 0}
 .tabs{margin:18px 0 4px}
-@media print{.tabs{display:none}#vMapa{break-inside:avoid}#mapa{margin:0 auto}}
+@media print{.tabs{display:none}#vMapa{break-inside:avoid}#mapa{margin:0 auto}
+@page{margin:12mm}
+main{max-width:none;padding:0}
+.tabla{overflow:visible}
+table{font-size:.78rem}
+th,td{white-space:normal;padding:5px 7px}
+td.ref{min-width:0}
+tr{break-inside:avoid}
+thead{display:table-header-group}}
 @media print{:root{--bg:#fff;--panel:#fff;--ink:#000;--muted:#444;--line:#bbb}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.filtros,.acciones button,.seg{display:none}.grafico{overflow:visible}}
 @media (max-width:560px){.ultimo{flex-wrap:wrap}.ultimo a{margin-left:0}}
 </style>
