@@ -55,6 +55,20 @@ h2{font-size:1.05rem;margin:22px 0 10px}
 .acciones{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 0}
 .acciones button{font:inherit;font-weight:600;padding:8px 14px;border:1px solid var(--ink);border-radius:6px;background:var(--panel);color:var(--ink);cursor:pointer}
 .filtroTxt{flex-basis:100%;margin:2px 0 0;color:var(--muted);font-size:.8rem}
+:root{--acc:#3a6ea5}
+@media (prefers-color-scheme:dark){:root{--acc:#7fb0e0}}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin-top:10px}
+.grid2 h3{font-size:.9rem;margin:0 0 6px}
+.ancho{grid-column:1/-1}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px 14px;min-height:190px}
+.chico{min-height:190px;margin:0}
+.col.fino{min-width:22px}
+.pila i.neutro{background:var(--acc)}
+.hb{display:grid;grid-template-columns:minmax(90px,170px) 1fr 34px;gap:8px;align-items:center;font-size:.85rem;margin:7px 0}
+.hb .t{height:12px;background:var(--line);border-radius:3px;overflow:hidden}
+.hb .t i{display:block;height:100%;background:var(--acc)}
+.hb b{text-align:right}
+.conteo small{display:block;color:var(--muted);font-size:.75rem}
 @media print{:root{--bg:#fff;--panel:#fff;--ink:#000;--muted:#444;--line:#bbb}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.filtros,.acciones button,.seg{display:none}.grafico{overflow:visible}}
 @media (max-width:560px){.ultimo{flex-wrap:wrap}.ultimo a{margin-left:0}}
 </style>
@@ -109,6 +123,16 @@ h2{font-size:1.05rem;margin:22px 0 10px}
     </table>
   </div>
 </section>
+
+<h2>Más estadísticas</h2>
+<div id="kpis" class="conteo"></div>
+<div class="grid2">
+  <div><h3>Por departamento (los 10 con más sismos)</h3><div id="gDep" class="card"></div></div>
+  <div><h3>Por magnitud</h3><div id="gMag" class="grafico chico"></div></div>
+  <div><h3>Por profundidad</h3><div id="gProf" class="card"></div></div>
+  <div><h3>Por día de la semana</h3><div id="gSem" class="grafico chico"></div></div>
+  <div class="ancho"><h3>Por hora del día (hora local)</h3><div id="gHora" class="grafico chico"></div></div>
+</div>
 
 <h2>Reportes</h2>
 <div class="tabla">
@@ -261,6 +285,58 @@ function pintarStats(lista) {
     '</td><td>M ' + o.max.toFixed(1) + '</td><td>M ' + (o.suma / o.total).toFixed(1) + '</td></tr>').join('');
   $('tituloStats').textContent = 'Sismos por período: ' + nombrePeriodo[periodo];
   $('filtroTxt').textContent = descripcionFiltros();
+  pintarMas(lista);
+}
+
+function barrasV(id, items, fino) {
+  const tope = Math.max(1, ...items.map(i => i[1]));
+  $(id).innerHTML = items.map(([l, n]) =>
+    '<div class="col' + (fino ? ' fino' : '') + '" title="' + l + ': ' + n + '"><span class="n">' + (n || '') + '</span>' +
+    '<div class="pila"><i class="neutro" style="height:' + (n / tope * 110) + 'px"></i></div><span class="et">' + l + '</span></div>').join('');
+}
+function barrasH(id, items) {
+  const tope = Math.max(1, ...items.map(i => i[1]));
+  $(id).innerHTML = items.length ? items.map(([l, n]) =>
+    '<div class="hb"><span>' + esc(l) + '</span><span class="t"><i style="width:' + (n / tope * 100) + '%"></i></span><b>' + n + '</b></div>').join('') : '<div class="vacio">Sin datos.</div>';
+}
+function pintarMas(lista) {
+  const n = lista.length;
+  const mags = lista.map(d => parseFloat(d.magnitud));
+  const dias = new Set(lista.map(dia)).size;
+  if (n) {
+    const mayor = lista[mags.indexOf(Math.max(...mags))];
+    const profs = lista.map(d => parseFloat(d.profundidad)).filter(x => !isNaN(x));
+    const pm = profs.length ? Math.round(profs.reduce((a, b) => a + b, 0) / profs.length) : '-';
+    $('kpis').innerHTML =
+      '<div><b>M ' + Math.max(...mags).toFixed(1) + '</b>mayor magnitud<small>' + esc(mayor.referencia) + '</small></div>' +
+      '<div><b>' + pm + ' km</b>profundidad promedio</div>' +
+      '<div><b>' + dias + '</b>días con sismos</div>' +
+      '<div><b>' + (n / dias).toFixed(1) + '</b>sismos por día con sismos</div>';
+  } else $('kpis').innerHTML = '';
+  // departamento
+  const dep = contar(lista, d => String(d.departamento || String(d.referencia).split(' - ').pop()).trim().toUpperCase());
+  barrasH('gDep', Object.entries(dep).sort((a, b) => b[1] - a[1]).slice(0, 10));
+  // magnitud
+  const bm = [['menos de 3', 0], ['3 a 3.9', 0], ['4 a 4.9', 0], ['5 a 5.9', 0], ['6 o más', 0]];
+  mags.forEach(m => bm[m < 3 ? 0 : m < 4 ? 1 : m < 5 ? 2 : m < 6 ? 3 : 4][1]++);
+  barrasV('gMag', bm);
+  // profundidad
+  const bp = [['Superficial (hasta 60 km)', 0], ['Intermedio (61 a 350 km)', 0], ['Profundo (más de 350 km)', 0]];
+  lista.forEach(d => { const p = parseFloat(d.profundidad); if (!isNaN(p)) bp[p <= 60 ? 0 : p <= 350 ? 1 : 2][1]++; });
+  barrasH('gProf', bp);
+  // día de la semana
+  const bs = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map(x => [x, 0]);
+  lista.forEach(d => bs[(new Date(dia(d) + 'T00:00:00Z').getUTCDay() + 6) % 7][1]++);
+  barrasV('gSem', bs);
+  // hora del día
+  const bh = Array.from({ length: 24 }, (_, h) => [String(h).padStart(2, '0'), 0]);
+  lista.forEach(d => { const h = parseInt(String(d.fecha_hora).slice(11, 13), 10); if (h >= 0 && h < 24) bh[h][1]++; });
+  barrasV('gHora', bh, true);
+}
+function contar(lista, f) {
+  const g = {};
+  lista.forEach(d => { const k = f(d); g[k] = (g[k] || 0) + 1; });
+  return g;
 }
 
 const csv = filas => '\ufeff' + filas.map(f => f.map(c => '"' + String(c ?? '').replace(/"/g, '""') + '"').join(',')).join('\r\n');
