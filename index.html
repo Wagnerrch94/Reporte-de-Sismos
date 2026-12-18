@@ -73,7 +73,7 @@ h2{font-size:1.05rem;margin:22px 0 10px}
 #mapa{height:540px;border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:0}
 .nota{color:var(--muted);font-size:.8rem;margin:8px 0 0}
 .tabs{margin:18px 0 4px}
-@media print{.tabs{display:none}}
+@media print{.tabs{display:none}#vMapa{break-inside:avoid}#mapa{margin:0 auto}}
 @media print{:root{--bg:#fff;--panel:#fff;--ink:#000;--muted:#444;--line:#bbb}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.filtros,.acciones button,.seg{display:none}.grafico{overflow:visible}}
 @media (max-width:560px){.ultimo{flex-wrap:wrap}.ultimo a{margin-left:0}}
 </style>
@@ -377,7 +377,7 @@ $('bRes').onclick = () => {
   resumen(filtrada).forEach(o => f.push([etiqueta(o.k), o.total, o.verde, o.amarillo, o.rojo, o.max.toFixed(1), (o.suma / o.total).toFixed(1)]));
   bajar('resumen_sismos_' + periodo + '.csv', csv(f));
 };
-$('bPdf').onclick = () => window.print();
+$('bPdf').onclick = () => { prepararImpresion(); setTimeout(() => window.print(), 1500); };
 document.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => {
   periodo = b.dataset.p;
   document.querySelectorAll('[data-p]').forEach(x => x.setAttribute('aria-pressed', x === b));
@@ -387,7 +387,7 @@ document.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', (
 let mapa = null, capa = null, vista = 'rep', ajustar = true;
 const COLOR = { verde: '#1a9a3c', amarillo: '#e3b100', rojo: '#d3202a' };
 
-function pintarMapa(lista) {
+function pintarMapa(lista, forzar) {
   if (typeof L === 'undefined') { $('mapa').textContent = 'No se pudo cargar el mapa. Revisa tu conexión a internet.'; return; }
   if (!mapa) {
     mapa = L.map('mapa').setView([-9.2, -75.0], 5);
@@ -406,7 +406,7 @@ function pintarMapa(lista) {
       .addTo(capa);
     pts.push([lat, lon]);
   });
-  if (vista === 'mapa' && ajustar && pts.length) { mapa.fitBounds(pts, { padding: [30, 30], maxZoom: 9 }); ajustar = false; }
+  if ((vista === 'mapa' || forzar) && ajustar && pts.length) { mapa.fitBounds(pts, { padding: [30, 30], maxZoom: 9, animate: false }); ajustar = false; }
 }
 function mostrar(v) {
   vista = v;
@@ -417,8 +417,20 @@ function mostrar(v) {
   if (v === 'mapa') { ajustar = true; if (mapa) mapa.invalidateSize(); pintarMapa(filtrada); }
 }
 document.querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', () => mostrar(b.dataset.v)));
-window.addEventListener('beforeprint', () => { $('vEst').hidden = false; $('vRep').hidden = false; $('vMapa').hidden = true; });
-window.addEventListener('afterprint', () => mostrar(vista));
+function prepararImpresion() {
+  $('vEst').hidden = false; $('vRep').hidden = false; $('vMapa').hidden = false;
+  if (mapa) {
+    const el = $('mapa');
+    el.style.width = '680px'; el.style.height = '380px';
+    mapa.invalidateSize(); ajustar = true; pintarMapa(filtrada, true);
+  }
+}
+function restaurar() {
+  const el = $('mapa'); el.style.width = ''; el.style.height = '';
+  mostrar(vista);
+}
+window.addEventListener('beforeprint', prepararImpresion);
+window.addEventListener('afterprint', restaurar);
 
 ['buscar', 'nivel', 'magmin', 'desde', 'hasta'].forEach(id => $(id).addEventListener('input', () => { ajustar = true; pintar(); }));
 cargar();
