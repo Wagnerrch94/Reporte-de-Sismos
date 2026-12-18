@@ -6,6 +6,7 @@
 <title>Registro de sismos</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
 :root{--bg:#eef1f4;--panel:#fff;--ink:#14202b;--muted:#5d6b78;--line:#d5dce3;
 --verde:#1a9a3c;--amarillo:#e3b100;--rojo:#d3202a}
@@ -69,6 +70,10 @@ h2{font-size:1.05rem;margin:22px 0 10px}
 .hb .t i{display:block;height:100%;background:var(--acc)}
 .hb b{text-align:right}
 .conteo small{display:block;color:var(--muted);font-size:.75rem}
+#mapa{height:540px;border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:0}
+.nota{color:var(--muted);font-size:.8rem;margin:8px 0 0}
+.tabs{margin:18px 0 4px}
+@media print{.tabs{display:none}}
 @media print{:root{--bg:#fff;--panel:#fff;--ink:#000;--muted:#444;--line:#bbb}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.filtros,.acciones button,.seg{display:none}.grafico{overflow:visible}}
 @media (max-width:560px){.ultimo{flex-wrap:wrap}.ultimo a{margin-left:0}}
 </style>
@@ -108,6 +113,11 @@ h2{font-size:1.05rem;margin:22px 0 10px}
   <p id="filtroTxt" class="filtroTxt"></p>
 </div>
 
+<div class="seg tabs" role="group" aria-label="Vista">
+  <button data-v="rep" aria-pressed="true">Reportes</button><button data-v="mapa" aria-pressed="false">Mapa</button><button data-v="est" aria-pressed="false">Estadísticas</button>
+</div>
+
+<div id="vEst" hidden>
 <section>
   <div class="stats-cab">
     <h2 id="tituloStats">Sismos por período</h2>
@@ -134,6 +144,15 @@ h2{font-size:1.05rem;margin:22px 0 10px}
   <div class="ancho"><h3>Por hora del día (hora local)</h3><div id="gHora" class="grafico chico"></div></div>
 </div>
 
+</div>
+
+<div id="vMapa" hidden>
+  <h2>Mapa de epicentros</h2>
+  <div id="mapa"></div>
+  <p class="nota">Cada círculo es un sismo: su tamaño crece con la magnitud y su color sigue el semáforo del IGP. Pulsa uno para ver el detalle.</p>
+</div>
+
+<div id="vRep">
 <h2>Reportes</h2>
 <div class="tabla">
   <table>
@@ -142,8 +161,10 @@ h2{font-size:1.05rem;margin:22px 0 10px}
   </table>
   <div id="vacio" class="vacio" hidden></div>
 </div>
+</div>
 </main>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 // Pega aquí la URL del web app de Apps Script (termina en /exec)
 const API_URL = 'https://script.google.com/macros/s/AKfycbwPTH_DD_5Z-nuS3AjnIK4durj4hBAqkenrV5bIL5RQ4IWaB0XZY4eagAIQy4sH3_QB/exec';
@@ -215,6 +236,7 @@ function pintar() {
     return !q || (String(d.referencia) + ' ' + reporte(d)).toLowerCase().includes(q);
   });
   filtrada = lista;
+  pintarMapa(lista);
   pintarStats(lista);
   $('filas').innerHTML = lista.map(d => {
     const m = parseFloat(d.magnitud), mapa = urlMapa(d.mapa_url);
@@ -362,7 +384,43 @@ document.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', (
   pintarStats(filtrada);
 }));
 
-['buscar', 'nivel', 'magmin', 'desde', 'hasta'].forEach(id => $(id).addEventListener('input', pintar));
+let mapa = null, capa = null, vista = 'rep', ajustar = true;
+const COLOR = { verde: '#1a9a3c', amarillo: '#e3b100', rojo: '#d3202a' };
+
+function pintarMapa(lista) {
+  if (typeof L === 'undefined') { $('mapa').textContent = 'No se pudo cargar el mapa. Revisa tu conexión a internet.'; return; }
+  if (!mapa) {
+    mapa = L.map('mapa').setView([-9.2, -75.0], 5);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(mapa);
+    capa = L.layerGroup().addTo(mapa);
+  }
+  capa.clearLayers();
+  const pts = [];
+  lista.forEach(d => {
+    const lat = parseFloat(d.latitud), lon = parseFloat(d.longitud), m = parseFloat(d.magnitud);
+    if (isNaN(lat) || isNaN(lon)) return;
+    const c = COLOR[nivel(m)], im = urlMapa(d.mapa_url);
+    L.circleMarker([lat, lon], { radius: 4 + m * 1.6, color: c, fillColor: c, fillOpacity: .55, weight: 1.5 })
+      .bindPopup('<b>M ' + m.toFixed(1) + '</b><br>' + esc(d.referencia) + '<br>' + fmtFecha(d.fecha_hora) + ' hrs<br>Profundidad: ' + esc(d.profundidad) + ' km<br>' + esc(reporte(d)) +
+        (im ? '<br><a href="' + im + '" target="_blank" rel="noopener">Mapa del IGP</a>' : ''))
+      .addTo(capa);
+    pts.push([lat, lon]);
+  });
+  if (vista === 'mapa' && ajustar && pts.length) { mapa.fitBounds(pts, { padding: [30, 30], maxZoom: 9 }); ajustar = false; }
+}
+function mostrar(v) {
+  vista = v;
+  $('vRep').hidden = v !== 'rep';
+  $('vMapa').hidden = v !== 'mapa';
+  $('vEst').hidden = v !== 'est';
+  document.querySelectorAll('[data-v]').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === v));
+  if (v === 'mapa') { ajustar = true; if (mapa) mapa.invalidateSize(); pintarMapa(filtrada); }
+}
+document.querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', () => mostrar(b.dataset.v)));
+window.addEventListener('beforeprint', () => { $('vEst').hidden = false; $('vRep').hidden = false; $('vMapa').hidden = true; });
+window.addEventListener('afterprint', () => mostrar(vista));
+
+['buscar', 'nivel', 'magmin', 'desde', 'hasta'].forEach(id => $(id).addEventListener('input', () => { ajustar = true; pintar(); }));
 cargar();
 setInterval(cargar, 60000);
 </script>
