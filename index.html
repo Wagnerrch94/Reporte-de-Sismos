@@ -39,6 +39,23 @@ td.m{font-weight:800}
 .vacio{padding:28px 16px;text-align:center;color:var(--muted)}
 a{color:inherit}
 :focus-visible{outline:3px solid #2f6fdd;outline-offset:2px}
+h2{font-size:1.05rem;margin:22px 0 10px}
+.filtros input[type=date]{flex:none;min-width:0}
+.stats-cab{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.stats-cab h2{margin:0}
+.seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{font:inherit;padding:7px 14px;border:0;background:var(--panel);color:var(--ink);cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg);font-weight:600}
+.grafico{display:flex;align-items:flex-end;gap:8px;overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px 12px 10px;margin:10px 0 12px;min-height:230px}
+.col{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;min-width:48px}
+.col .n{font-size:.78rem;font-weight:600;margin-bottom:3px}
+.pila{display:flex;flex-direction:column;width:28px}
+.pila i{display:block}
+.col .et{font-size:.72rem;color:var(--muted);margin-top:5px;white-space:nowrap}
+.acciones{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 0}
+.acciones button{font:inherit;font-weight:600;padding:8px 14px;border:1px solid var(--ink);border-radius:6px;background:var(--panel);color:var(--ink);cursor:pointer}
+.filtroTxt{flex-basis:100%;margin:2px 0 0;color:var(--muted);font-size:.8rem}
+@media print{:root{--bg:#fff;--panel:#fff;--ink:#000;--muted:#444;--line:#bbb}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.filtros,.acciones button,.seg{display:none}.grafico{overflow:visible}}
 @media (max-width:560px){.ultimo{flex-wrap:wrap}.ultimo a{margin-left:0}}
 </style>
 </head>
@@ -60,6 +77,8 @@ a{color:inherit}
     <option value="amarillo">Amarillo (4.5 a 5.9)</option>
     <option value="rojo">Rojo (mayor a 5.9)</option>
   </select>
+  <input id="desde" type="date" aria-label="Desde">
+  <input id="hasta" type="date" aria-label="Hasta">
   <select id="magmin" aria-label="Magnitud mínima">
     <option value="0">Cualquier magnitud</option>
     <option value="3">M 3.0 o más</option>
@@ -68,6 +87,30 @@ a{color:inherit}
   </select>
 </div>
 
+<div class="acciones">
+  <button id="bCsv">Descargar reportes (CSV)</button>
+  <button id="bRes">Descargar resumen (CSV)</button>
+  <button id="bPdf">Imprimir informe (PDF)</button>
+  <p id="filtroTxt" class="filtroTxt"></p>
+</div>
+
+<section>
+  <div class="stats-cab">
+    <h2 id="tituloStats">Sismos por período</h2>
+    <div class="seg" role="group" aria-label="Período">
+      <button data-p="dia" aria-pressed="true">Día</button><button data-p="semana" aria-pressed="false">Semana</button><button data-p="quincena" aria-pressed="false">Quincena</button><button data-p="mes" aria-pressed="false">Mes</button>
+    </div>
+  </div>
+  <div id="grafico" class="grafico"></div>
+  <div class="tabla">
+    <table>
+      <thead><tr><th>Período</th><th>Total</th><th>Verdes</th><th>Amarillos</th><th>Rojos</th><th>Mayor</th><th>Promedio</th></tr></thead>
+      <tbody id="resumenFilas"></tbody>
+    </table>
+  </div>
+</section>
+
+<h2>Reportes</h2>
 <div class="tabla">
   <table>
     <thead><tr><th>Reporte</th><th>Fecha y hora local</th><th>Magnitud</th><th>Referencia</th><th>Prof.</th><th>Mapa</th></tr></thead>
@@ -142,9 +185,13 @@ function pintar() {
   const lista = datos.filter(d => {
     const m = parseFloat(d.magnitud);
     if (m < mm) return false;
+    const fd = dia(d);
+    if (($('desde').value && fd < $('desde').value) || ($('hasta').value && fd > $('hasta').value)) return false;
     if (nv && nivel(m) !== nv) return false;
     return !q || (String(d.referencia) + ' ' + reporte(d)).toLowerCase().includes(q);
   });
+  filtrada = lista;
+  pintarStats(lista);
   $('filas').innerHTML = lista.map(d => {
     const m = parseFloat(d.magnitud), mapa = urlMapa(d.mapa_url);
     return '<tr><td>' + esc(reporte(d)) + '</td><td>' + fmtFecha(d.fecha_hora) + '</td>' +
@@ -156,7 +203,90 @@ function pintar() {
   if (!lista.length) $('vacio').textContent = datos.length ? 'Ningún sismo coincide con los filtros.' : 'Todavía no hay sismos registrados.';
 }
 
-['buscar', 'nivel', 'magmin'].forEach(id => $(id).addEventListener('input', pintar));
+let filtrada = [];
+let periodo = 'dia';
+const nombrePeriodo = { dia: 'Diario', semana: 'Semanal', quincena: 'Quincenal', mes: 'Mensual' };
+const MESES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+const dia = d => String(d.fecha_hora).slice(0, 10);
+
+function lunes(f) {
+  const [y, m, d] = f.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() - (dt.getUTCDay() + 6) % 7);
+  return dt.toISOString().slice(0, 10);
+}
+function clave(d) {
+  const f = dia(d);
+  if (periodo === 'dia') return f;
+  if (periodo === 'semana') return lunes(f);
+  if (periodo === 'quincena') return f.slice(0, 7) + (parseInt(f.slice(8, 10), 10) <= 15 ? '-Q1' : '-Q2');
+  return f.slice(0, 7);
+}
+function etiqueta(k) {
+  const p = k.split('-');
+  if (periodo === 'dia') return p[2] + '/' + p[1];
+  if (periodo === 'semana') return 'Sem ' + p[2] + '/' + p[1];
+  if (periodo === 'quincena') return (p[2] === 'Q1' ? '1-15 ' : '16-fin ') + MESES[+p[1] - 1] + ' ' + p[0].slice(2);
+  return MESES[+p[1] - 1] + ' ' + p[0];
+}
+function resumen(lista) {
+  const g = {};
+  lista.forEach(d => {
+    const k = clave(d), m = parseFloat(d.magnitud);
+    const o = g[k] || (g[k] = { k, total: 0, verde: 0, amarillo: 0, rojo: 0, max: 0, suma: 0 });
+    o.total++; o[nivel(m)]++; o.max = Math.max(o.max, m); o.suma += m;
+  });
+  return Object.values(g).sort((a, b) => a.k.localeCompare(b.k));
+}
+function descripcionFiltros() {
+  const t = [];
+  if ($('desde').value) t.push('desde ' + $('desde').value);
+  if ($('hasta').value) t.push('hasta ' + $('hasta').value);
+  if ($('nivel').value) t.push('nivel ' + $('nivel').value);
+  if (+$('magmin').value) t.push('M ' + $('magmin').value + ' o más');
+  if ($('buscar').value.trim()) t.push('texto "' + $('buscar').value.trim() + '"');
+  return 'Filtros: ' + (t.length ? t.join(', ') : 'ninguno') + '. ' + filtrada.length + ' reportes. Generado el ' + new Date().toLocaleString('es-PE') + '.';
+}
+function pintarStats(lista) {
+  const r = resumen(lista);
+  const vista = r.slice(-(periodo === 'dia' ? 30 : 16));
+  const tope = Math.max(1, ...vista.map(o => o.total));
+  const h = n => (n / tope * 150) + 'px';
+  $('grafico').innerHTML = vista.length ? vista.map(o =>
+    '<div class="col" title="' + etiqueta(o.k) + ': ' + o.total + ' sismos"><span class="n">' + o.total + '</span>' +
+    '<div class="pila"><i class="rojo" style="height:' + h(o.rojo) + '"></i><i class="amarillo" style="height:' + h(o.amarillo) + '"></i><i class="verde" style="height:' + h(o.verde) + '"></i></div>' +
+    '<span class="et">' + etiqueta(o.k) + '</span></div>').join('') : '<div class="vacio">Sin datos para graficar.</div>';
+  $('resumenFilas').innerHTML = r.slice().reverse().map(o =>
+    '<tr><td>' + etiqueta(o.k) + '</td><td>' + o.total + '</td><td>' + o.verde + '</td><td>' + o.amarillo + '</td><td>' + o.rojo +
+    '</td><td>M ' + o.max.toFixed(1) + '</td><td>M ' + (o.suma / o.total).toFixed(1) + '</td></tr>').join('');
+  $('tituloStats').textContent = 'Sismos por período: ' + nombrePeriodo[periodo];
+  $('filtroTxt').textContent = descripcionFiltros();
+}
+
+const csv = filas => '\ufeff' + filas.map(f => f.map(c => '"' + String(c ?? '').replace(/"/g, '""') + '"').join(',')).join('\r\n');
+function bajar(nombre, texto) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([texto], { type: 'text/csv;charset=utf-8' }));
+  a.download = nombre; a.click(); URL.revokeObjectURL(a.href);
+}
+$('bCsv').onclick = () => {
+  const f = [['Reporte','Fecha y hora local','Magnitud','Nivel','Departamento','Referencia','Latitud','Longitud','Profundidad (km)','Mapa']];
+  filtrada.forEach(d => f.push([reporte(d), fmtFecha(d.fecha_hora), parseFloat(d.magnitud).toFixed(1), nivel(parseFloat(d.magnitud)), d.departamento, d.referencia, d.latitud, d.longitud, d.profundidad, d.mapa_url]));
+  bajar('reportes_sismos.csv', csv(f));
+};
+$('bRes').onclick = () => {
+  const f = [['Período (' + nombrePeriodo[periodo] + ')','Total','Verdes','Amarillos','Rojos','Magnitud mayor','Magnitud promedio']];
+  resumen(filtrada).forEach(o => f.push([etiqueta(o.k), o.total, o.verde, o.amarillo, o.rojo, o.max.toFixed(1), (o.suma / o.total).toFixed(1)]));
+  bajar('resumen_sismos_' + periodo + '.csv', csv(f));
+};
+$('bPdf').onclick = () => window.print();
+document.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => {
+  periodo = b.dataset.p;
+  document.querySelectorAll('[data-p]').forEach(x => x.setAttribute('aria-pressed', x === b));
+  pintarStats(filtrada);
+}));
+
+['buscar', 'nivel', 'magmin', 'desde', 'hasta'].forEach(id => $(id).addEventListener('input', pintar));
 cargar();
 setInterval(cargar, 60000);
 </script>
